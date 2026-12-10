@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><link rel="icon" type="image/webp" href="./favicon.png.webp"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Explore the 3D skull and reference MRI slices in XR Studio."><title>Brain Lab · XR Studio</title><link rel="stylesheet" href="style.css"></head>
+<body><header><span class="brand">XR / STUDIO</span><span class="badge">MRI VIEW</span></header>
+<main>
+<section class="intro"><p class="eyebrow">REFERENCE MRI + 3D ANATOMY</p><h1>Inside the skull</h1><p>Spread the 3D anatomy with your hands and explore reference MRI slices side by side.</p></section>
+<div class="layout"><section class="viewport" aria-label="Interactive anatomy">
+<div class="stage" id="stage"><video id="video" playsinline muted hidden></video><div id="canvas" aria-label="Drag to rotate the 3D skull"></div><div class="hud"><b id="mode">DEMO</b><span id="hint">Drag to rotate</span></div><div class="loading" id="loading" role="status">Loading 3D anatomy…</div></div>
+<div class="legend"><span><i></i> Skull</span><span><i></i> Brain</span><button id="reset" type="button">Reset view</button></div>
+</section>
+<aside class="panel"><h2>Controls</h2><div class="row">
+<button id="skull" type="button" aria-pressed="false" disabled>Separate parts</button>
+<button id="mri" type="button" aria-pressed="false">Show MRI</button></div>
+<label class="spread-meter" for="spread-level">Parts separated <output id="spread-output">0%</output></label><progress id="spread-level" max="1" value="0"></progress>
+<div id="scan" hidden><div class="scan-top"><strong>Sagittal view</strong><output id="index" for="slice">13 / 25</output></div><img id="slice-image" alt="Sagittal slice from a reference brain MRI"><label for="slice">Move through slices</label><input id="slice" type="range" min="0" max="24" value="12"></div>
+<div class="camera"><p id="head-status">Head tracking off.</p><button id="camera" type="button" disabled>Start camera</button><p id="status" role="status">Camera off. Buttons work in Demo.</p><ul><li>Show both open palms close together, then move them apart. Bring them closer to reassemble.</li><li>Face the camera, then move or turn your head to move the 3D model. The reference slices stay in place.</li></ul></div></aside></div>
+<footer><p><a href="./">Back to X-Ray Mirror</a></p><p><strong>Created by Abdur-Rehman</strong> · Inspired by <a href="https://lifesciencedb.jp/bp3d/">BodyParts3D</a></p><p>Educational visualization, not a scan or a medical tool. Camera frames are processed in your browser, not recorded or uploaded.</p><p>3D models: BodyParts3D © The Database Center for Life Science, <a href="https://creativecommons.org/licenses/by-sa/2.1/jp/deed.en">CC BY-SA 2.1 Japan</a>. Adapted in X-Ray Mirror. MRI: <a href="https://www.mcgill.ca/bic/software/tools-data-analysis/anatomical-mri/atlases/icbm152-non-linear-2009">ICBM152 2009c, McConnell Brain Imaging Centre</a>. <a href="assets/MNI-LICENSE.txt">MRI license</a>.</p></footer>
+</main><script type="module" src="app.mjs"></script></body></html>

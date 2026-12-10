@@ -1,0 +1,7 @@
+TensorFlow.js 4.22.0, its WASM backend, and TFJS Hand Pose Detection 2.0.1:
+https://github.com/tensorflow/tfjs
+https://github.com/tensorflow/tfjs-models/tree/master/hand-pose-detection
+Apache License 2.0 (see LICENSE-Apache-2.0.txt).
+MediaPipe Hands detector-lite and landmark-lite TFJS v1 model files:
+https://www.kaggle.com/models/mediapipe/handpose-3d
+Used for on-device hand pose estimation.
