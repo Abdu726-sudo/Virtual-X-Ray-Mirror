@@ -246,7 +246,8 @@ const $ = id => document.getElementById(id);
 const statusEl = $("status"), video = $("video"), stage = $("stage");
 function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls || ""; }
 const DEMO = location.hash === "#demo";            // built-in test scene, no camera needed
-const THREE_URL = "./assets/three.js";
+import {makeRendererLoader} from "./startup-assets.mjs?v=20261213-3";
+const loadRenderer=makeRendererLoader(url=>import(url),new URL("./assets/three.js?v=20261213-3",location.href));
 const MP = new URL("./assets/vision/",location.href).href.replace(/\/$/,"");
 const MODELS = MP + "/models/";
 const FACE_MODEL = MODELS + "face_landmarker.task";
@@ -1410,7 +1411,7 @@ async function boot(live=false) {
   });
   // Observe a mesh request failure even if the separate module import fails first.
   void mesh.catch(()=>{});
-  THREE = await import(THREE_URL);
+  THREE = await loadRenderer();
   initMath();initHandMath();initRenderer();
   if(live)startFaceLoad();
   buildScene(await mesh);
