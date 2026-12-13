@@ -2,7 +2,7 @@ import {partIsVisible,viewSurface} from "./view-modes.mjs";
 import {partDetached} from "./part-labels.mjs";
 import {frameBlend} from "./drag-stabilizer.mjs";
 import {projectFacePoint,facePaintDepth} from "./camera-fit.mjs";
-import {PARTS,partPose,GRAB,pointInTri,shellSector,shellOffset,zeroMotion,rotatePart} from "./part-control.mjs";
+import {PARTS,partPose,GRAB,pointInTri,shellSector,shellOffset,zeroMotion,rotatePart,makeSkullMotion} from "./part-control.mjs";
 // Canvas renderer using a simplified version of the same 3D meshes.
 export async function mirrorLite(frame,get,targets,live=false){
  const items=await fetch(live?'./assets/face-lite-mesh.json':'./assets/mirror-lite.json').then(r=>{if(!r.ok)throw Error('Fallback models unavailable');return r.json();});
@@ -15,6 +15,12 @@ export async function mirrorLite(frame,get,targets,live=false){
   return [m.name,lo.map((v,k)=>(v+hi[k])/2)];
  }));
  let dirty=true,last='',lastPolys=[],burst=0,drawAt=-Infinity,paintAt=-Infinity,renderCost=0;
+ const skullMotion=makeSkullMotion();
+ const skull=items.find(m=>m.name==="cranium");
+ const sectors=skull?.f.map(([i,j,k])=>{
+  const a=skull.p[i],b=skull.p[j],c=skull.p[k];
+  return shellSector((a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3+3.3,(a[2]+b[2]+c[2])/3-4.5);
+ })??[];
  const eased=Object.fromEntries(Object.keys(PARTS).map(k=>[k,0]));
  const shift=Object.fromEntries(Object.keys(PARTS).map(k=>[k,zeroMotion()]));
  new ResizeObserver(()=>{const ratio=Math.min(live?1:1.4,devicePixelRatio||1);const w=frame.clientWidth,h=frame.clientHeight;if(w&&h){canvas.width=Math.ceil(w*ratio);canvas.height=Math.ceil(h*ratio);dirty=true;}}).observe(frame);
@@ -26,12 +32,13 @@ export async function mirrorLite(frame,get,targets,live=false){
    return;
   }
   // Paint smoothly between detections, adapting only if this device is busy.
-  const period=s.grabKey?(s.eco?34:19):s.live?40:16;
+  const movingSkull=Math.abs(burst-s.burst)>.0001;
+  const period=s.grabKey||movingSkull?(s.eco?34:16):s.live?40:16;
   if(s.live&&(!s.projection||now-drawAt<Math.max(period,Math.min(64,renderCost*1.65))))return;
   const dt=Number.isFinite(paintAt)?now-paintAt:34;
   drawAt=paintAt=now;
   const toward=(a,b,time=90)=>s.reduce||Math.abs(a-b)<.0004?b:a+(b-a)*frameBlend(dt,time);
-  burst=toward(burst,s.burst);
+  burst=skullMotion(s.burst,dt,s.reduce);
   for(const k of Object.keys(eased)){
    eased[k]=toward(eased[k],s.amounts[k]);
    for(const v of ["x","y","roll","yaw","pitch"])shift[k][v]=toward(shift[k][v],s.free[k][v],k===s.grabKey?42:80);
@@ -65,12 +72,18 @@ export async function mirrorLite(frame,get,targets,live=false){
    const vs=m.p.map(v=>transform(v)), pixels=vs.map(project);
    const look=viewSurface(m.name,s.view,s.bright,s.real),base=look.color;
    const alpha=skull&&detached?Math.max(.72,look.alpha):look.alpha;
-   for(const [i,j,k] of m.f){
+   const pieces=skull&&burst>.001?Array.from({length:8},(_,sector)=>({offset:shellOffset(sector,burst),verts:[],pixels:[]})):null;
+   for(let face=0;face<m.f.length;face++){
+    const [i,j,k]=m.f[face];
     let a=vs[i],b=vs[j],c=vs[k],ap=pixels[i],bp=pixels[j],cp=pixels[k];
-    if(skull&&burst>.006){
-     const U=m.p[i],V=m.p[j],W=m.p[k];
-     const sector=shellSector((U[0]+V[0]+W[0])/3,(U[1]+V[1]+W[1])/3+3.3,(U[2]+V[2]+W[2])/3-4.5);
-     const delta=shellOffset(sector,burst);a=transform(U,...delta);b=transform(V,...delta);c=transform(W,...delta);ap=project(a);bp=project(b);cp=project(c);
+    if(pieces){
+     const piece=pieces[sectors[face]];
+     for(const v of [i,j,k])if(!piece.verts[v]){
+      const q=transform(m.p[v],...piece.offset);
+      piece.verts[v]=q;piece.pixels[v]=project(q);
+     }
+     a=piece.verts[i];b=piece.verts[j];c=piece.verts[k];
+     ap=piece.pixels[i];bp=piece.pixels[j];cp=piece.pixels[k];
     }
     const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
     const nx=u[1]*v[2]-u[2]*v[1],ny=u[2]*v[0]-u[0]*v[2],nz=u[0]*v[1]-u[1]*v[0];

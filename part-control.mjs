@@ -130,3 +130,22 @@ export function shellOffset(k,amount){
  const directionX=k&1?1:-1, directionY=k&2?1:-1, directionZ=k&4?1:-1;
  return [directionX*(6.3+(k&4?1:0))*amount,directionY*(k&2?7:3.4)*amount,directionZ*5.4*amount];
 }
+
+// Continuous, critically damped skull separation. Keep controls responding even
+// if the desired position changes mid-animation (slider or live hand gesture).
+export function makeSkullMotion(){
+ let value=0,velocity=0;
+ return (target,elapsed,reduce=false)=>{
+  target=clamp(target);
+  if(reduce){velocity=0;return value=target;}
+  const dt=Math.max(0,Math.min(elapsed,100))/1000,k=17;
+  const gap=value-target,c=velocity+k*gap,decay=Math.exp(-k*dt);
+  const next=(gap+c*dt)*decay;
+  velocity=(velocity-k*c*dt)*decay;
+  if((gap===0||Math.sign(gap)!==Math.sign(next))||
+     (Math.abs(next)<.0005&&Math.abs(velocity)<.015)){
+   velocity=0;return value=target;
+  }
+  return value=clamp(target+next);
+ };
+}
