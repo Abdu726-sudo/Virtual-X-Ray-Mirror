@@ -2,7 +2,7 @@ import {partIsVisible,viewSurface} from "./view-modes.mjs";
 import {partDetached} from "./part-labels.mjs";
 import {frameBlend} from "./drag-stabilizer.mjs";
 import {projectFacePoint,facePaintDepth} from "./camera-fit.mjs";
-import {PARTS,partPose,GRAB,pointInTri,shellSector,shellOffset,zeroMotion,rotatePart,makeSkullMotion} from "./part-control.mjs";
+import {PARTS,partPose,GRAB,pointInTri,shellSector,shellOffset,zeroMotion,rotatePart,makeSkullMotion} from "./part-control.mjs?v=20261213-2";
 // Canvas renderer using a simplified version of the same 3D meshes.
 export async function mirrorLite(frame,get,targets,live=false){
  const items=await fetch(live?'./assets/face-lite-mesh.json':'./assets/mirror-lite.json').then(r=>{if(!r.ok)throw Error('Fallback models unavailable');return r.json();});
