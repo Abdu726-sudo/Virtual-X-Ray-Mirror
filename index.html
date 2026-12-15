@@ -4465,7 +4465,7 @@ function resize() {
   const r = stage.getBoundingClientRect();
   W = Math.max(2, Math.round(r.width)); H = Math.max(2, Math.round(r.height));
   if (renderer) {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,compactCamera()?.8:1));
     renderer.setSize(W, H, false);
   }
   if(cam&&ortho){
@@ -4735,9 +4735,11 @@ let pointer = null, frames = 0, fps = 0, fpsAt = 0, dataAt = 0;
 stage.addEventListener("pointermove", e => { const r = stage.getBoundingClientRect(); pointer = { x: e.clientX - r.left, y: e.clientY - r.top }; });
 stage.addEventListener("pointerleave", () => { pointer = null; });
 
+const compactCamera=()=>!DEMO&&matchMedia("(pointer: coarse)").matches&&Math.min(screen.width,screen.height)<=900;
+let hudPainted=false;
 function renderFrame(now, faceLms, hands, sides) {
   // hands
-  const sg = $("shade").getContext("2d"); sg.clearRect(0, 0, W, H);
+  const sg = DEMO?$("shade").getContext("2d"):null; if(sg)sg.clearRect(0, 0, W, H);
   handRigs.forEach((rig, i) => {
     const lms = hands[i];
     if (lms && S.hands && DEMO) {
@@ -4769,11 +4771,13 @@ function renderFrame(now, faceLms, hands, sides) {
   renderBody();
   renderer.clear();
   renderer.render(headScene, cam);
-  renderer.clearDepth();
-  renderer.render(handScene, ortho);
+  if(DEMO||$("bodymode").value!=="off"){renderer.clearDepth();renderer.render(handScene, ortho);}
 
   // heads-up layer: lens ring, and the tracking points when switched on
+  const hudNeeded=Boolean(lens||S.labels||S.showdata);
+  if(!hudNeeded&&!hudPainted)return;
   const g = $("hud").getContext("2d"); g.clearRect(0, 0, W, H);
+  hudPainted=hudNeeded;
   if (lens) { g.strokeStyle = "rgba(127,209,255,.8)"; g.lineWidth = 2; g.beginPath(); g.arc(lens.x, lens.y, lens.r, 0, 6.3); g.stroke(); }
   if (S.labels) drawLabels(g, lens);
   if (S.showdata) {
@@ -4807,7 +4811,7 @@ function renderFrame(now, faceLms, hands, sides) {
 }
 
 // ------------------------------ start-up ------------------------------
-let faceTracker=null,handTracker=null,handInit=null,handPhase="idle",liteProjection=null,liteRevision=0,liteActive=false;
+let faceTracker=null,faceWorker=null,handTracker=null,handInit=null,handPhase="idle",liteProjection=null,liteRevision=0,liteActive=false;
 let mkFace=null,recoveringFace=false,cpuDetect=null,handCPU=null,handIssue="";
 let visionReady=null;
 function getVision(){
@@ -4843,9 +4847,15 @@ async function enableCpuFace(){
  const {prepareCpuFace}=await import("./face-cpu.mjs");
  cpuDetect=await prepareCpuFace();
 }
-async function loadTrackers(){
+async function loadTrackers(useWorker=true){
  loadCpuHands();
  if(!renderer){await enableCpuFace();return;}
+ if(useWorker)try{
+  const {prepareFaceWorker}=await import("./face-worker-client.mjs?v=20261215-camera");
+  faceWorker=await prepareFaceWorker();
+  return;
+ }catch(error){console.warn("Background face tracking unavailable:",error.message);}
+
  let vision,files;
  try{({vision,files}=await getVision());}
  catch(error){console.warn("MediaPipe failed to load:",error.message);await enableCpuFace();return;}
@@ -4925,13 +4935,14 @@ function liveLoop() {
     gesture(preferredHand<0?[]:[fresh[preferredHand]],now,fresh.filter(Boolean));
    }
   }
+  let handCanvasPainted=false;
   function tick(now) {
     if(!video.srcObject){loopRunning=false;return;}
     requestAnimationFrame(tick);
     if(video.readyState<2) return;
     if(lastHandStream!==video.srcObject){lastHandStream=video.srcObject;hands=[];sides=[];faceLms=null;faceSeen=handSeen=-Infinity;lastTime=-1;preferredHand=-1;handSlots=[];handSamples=[];visibleHands=[];filteredPose=[];displayPose=[];bodyFilter.reset();poseAt=-Infinity;clearGesture();handCPU?.reset();}
     const mode=$("perf").value, gripping=Boolean(cameraGrab), moving=gripping||spreading;
-    const fi=cpuDetect?(moving?180:122):(moving?100:mode==="eco"?105:72);
+    const fi=faceWorker?(moving?100:mode==="eco"?105:68):cpuDetect?(moving?180:122):(moving?100:mode==="eco"?105:72);
     const hi=handCPU?(moving?46:mode==="eco"?100:57):(moving?52:mode==="eco"?130:65);
     const bodyMode=$("bodymode").value, bodyOn=bodyMode!=="off";
     if(bodyOn||handSamples.some(x=>x&&now-x.at>170&&(now-x.at<1300||retainedHand(x,now,filteredPose))))ensurePose();
@@ -4943,14 +4954,27 @@ function liveLoop() {
       lastTime=video.currentTime;
       const needHands=!!(handTracker||handCPU);
       // At most one inference per camera frame; alternate overdue tasks.
-      const fd=now-faceAt>=fi, hd=needHands&&!handPending&&now-handAt>=hi;
+      const fd=!!(faceWorker||faceTracker||cpuDetect)&&now-faceAt>=fi, hd=needHands&&!handPending&&now-handAt>=hi;
       try {
         const poseWanted=bodyOn||handSamples.some(x=>x&&now-x.at>170&&(now-x.at<1300||retainedHand(x,now,filteredPose)));
         const pi=mode==="eco"?225:moving?160:poseGPU?80:120;
         if(poseWanted&&poseTracker&&now-poseAt>=pi&&now-faceAt<fi*2.4&&(!hd||now-handAt<hi*1.85)){updatePose(now);}
-        else if(fd&&!recoveringFace&&(!cpuDetect||!cpuPending)&&(!hd|| (now-faceAt)/fi >= (now-handAt)/hi || !Number.isFinite(faceAt))){
+        else if(fd&&!recoveringFace&&!cpuPending&&(!hd|| (now-faceAt)/fi >= (now-handAt)/hi || !Number.isFinite(faceAt))){
           faceAt=now;nf++;
-          if(cpuDetect){
+          if(faceWorker){
+           const stream=video.srcObject, worker=faceWorker;
+           cpuPending=true;
+           worker.detect(video,now).then(({lm,mat,jaw})=>{
+            if(video.srcObject!==stream||faceWorker!==worker)return;
+            faceErrors=0;trackIssue="";
+            if(lm&&updateHead(mat,lm,jaw)){faceLms=lm;faceSeen=performance.now();}
+           }).catch(error=>{
+            if(video.srcObject!==stream||faceWorker!==worker||++faceErrors<2)return;
+            worker.close();faceWorker=null;recoveringFace=true;
+            void loadTrackers(false).catch(e=>{trackIssue="Face tracking could not restart: "+e.message;})
+             .finally(()=>{recoveringFace=false;});
+           }).finally(()=>{cpuPending=false;});
+          }else if(cpuDetect){
            if(!cpuPending){
             cpuPending=true;const stream=video.srcObject;
             cpuDetect(video).then(found=>{
@@ -5013,9 +5037,11 @@ function liveLoop() {
     if(now-handSeen>420){hands=[];sides=[];}
     if(now-lastHand>(cameraGrab?GRAB_GRACE_MS:420)&&Number.isFinite(lastHand)){clearGesture();hint("Raise a hand into view");}
     // Interpolate at display rate, independently of detector rate and brief misses.
-    if(now-lastHandPaint>= (mode==="eco"?47:24)){
+    if(now-lastHandPaint>= (mode==="eco"?52:compactCamera()?32:24)){
      const ctx=$("handBones").getContext("2d"), blend=frameBlend(now-lastHandPaint,46);
-     lastHandPaint=now;ctx.clearRect(0,0,W,H);
+     lastHandPaint=now;
+     if(handCanvasPainted)ctx.clearRect(0,0,W,H);
+     handCanvasPainted=false;
      const prior=matchWrists(handSamples.map(sample=>sample&&now-sample.at<800?sample.points:null),filteredPose);
      handSamples.forEach((sample,i)=>{if(sample.wrist==null&&prior[i]!=null){sample.wrist=prior[i];sample.anchor=filteredPose[prior[i]];}});
      const samples=handSamples.map(sample=>retainedHand(sample,now,filteredPose));
@@ -5027,19 +5053,19 @@ function liveLoop() {
       rig.liveVisible=S.hands;
      }
      displayPose=(S.hands?attachForearms(filteredPose,visibleHands):filteredPose).map(stagePoint);
-     if(!renderer&&bodyOn)paintBody(ctx,displayPose,W,H,bodyMode,activeView(S));
+     if(!renderer&&bodyOn){paintBody(ctx,displayPose,W,H,bodyMode,activeView(S));handCanvasPainted=true;}
      for(let i=0;i<2;i++){
       if(!S.hands||!visibleHands[i])continue;
       const p=visibleHands[i].map(stagePoint),amount=samples[i].opacity,rig=handRigs[i];
       const view=activeView(S),fullFit=view==="radiograph",fitted=fullFit?fitRadiographHand(p,W,H):p;
-      drawHandVeil(ctx,fitted,(1-S.real)*.79*amount);
+      drawHandVeil(ctx,fitted,(1-S.real)*.79*amount);handCanvasPainted=true;
       updateHand(rig,fitted,handSamples[i].right,true,fullFit);
       if(!handSurfaces||!paintHandVolume(ctx,handSurfaces,rig,BONES,H,view,amount)){
        ctx.save();ctx.globalAlpha=amount;paintHandBones(ctx,fitted,W,H,fullFit);ctx.restore();
       }
      }
     }
-    if(now-lastRender>= (renderer&&mode!=="eco"?16:mode==="eco"?50:32)){
+    if(now-lastRender>= (mode==="eco"?50:renderer&&!compactCamera()?16:32)){
       lastRender=now;nr++;
       if(renderer){
        try{renderFrame(now,faceLms,hands,sides);}catch(error){
@@ -5119,7 +5145,7 @@ async function activateAI(){
   setStatus("Starting the X-ray overlay…");loadCpuHands();await boot(true);engineReady=true;
  }
  if(!renderer&&!liteActive)await startLite(true);
- if(!aiReady){setStatus("Loading face tracking…");await startFaceLoad();aiReady=true;}
+ if(!aiReady||!(faceWorker||faceTracker||cpuDetect)){setStatus("Loading face tracking…");if(aiReady){faceLoad=null;aiReady=false;}await startFaceLoad();aiReady=true;}
  resize();
  if(video.srcObject){
   $("gestureHint").hidden=false;
